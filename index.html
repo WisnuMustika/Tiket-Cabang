@@ -106,8 +106,16 @@
                     <i class="bi bi-list" id="toggle-btn" onclick="toggleSidebar()"></i>
                     <div class="ms-4"><h2 class="mb-0 fw-bold text-dark" id="section-title">Status Tiket</h2><p class="text-muted mb-0">Klik Icon 3 Garis Untuk Menampilkan Form </p></div>
                 </div>
-                <div class="bg-white px-4 py-2 rounded-pill shadow-sm border border-light">
-                    <i class="bi bi-calendar3 me-2 text-primary"></i><span class="fw-medium" id="current-date"></span>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <button type="button" id="notification-toggle" class="btn btn-outline-primary btn-sm rounded-pill" onclick="aktifkanNotifikasi()">
+                        <i class="bi bi-bell me-1"></i> Aktifkan Notifikasi
+                    </button>
+                    <button type="button" id="sound-toggle" class="btn btn-outline-secondary btn-sm rounded-pill" onclick="toggleSuara()">
+                        <i class="bi bi-volume-up me-1"></i> Suara: Mati
+                    </button>
+                    <div class="bg-white px-4 py-2 rounded-pill shadow-sm border border-light">
+                        <i class="bi bi-calendar3 me-2 text-primary"></i><span class="fw-medium" id="current-date"></span>
+                    </div>
                 </div>
             </header>
 
@@ -193,6 +201,10 @@
     <script>
         const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyPOxJFrtQbgl8VuiJeLEImQpm_T_3iC51ClzefRM3QADZXgBYOZErIzK_zKa1blQVV/exec";
         let dataTiket = [];
+        let snapshotTiket = null;
+        let suaraAktif = false;
+        let audioContextNotifikasi = null;
+        let pollingAktif = false;
         const daftarStaf = ["Nono Sutrisno", "Eka Ramadhan", "Perdi Irawan Saputra", " Indah Rahmayani", " Dikky Hermawan", "Muhamad Sandi", "Ikeu Ekayanti", "Rangga Erlando"," Ari Sundapa"," Desta Adi Triana","Muhamad Rizki Nugraha"," Deny Pirmansah"];
 
         document.addEventListener('DOMContentLoaded', () => {
@@ -207,29 +219,156 @@
             });
 
             muatDataDariSheets();
+            // Periksa perubahan data secara berkala selama aplikasi terbuka.
+            setInterval(() => muatDataDariSheets(), 15000);
         });
 
         function muatDataDariSheets() {
+            if (pollingAktif) return;
+            pollingAktif = true;
             fetch(SCRIPT_URL)
-                .then(res => res.json())
+                .then(res => {
+                    if (!res.ok) throw new Error('HTTP ' + res.status);
+                    return res.json();
+                })
                 .then(data => {
-                    if (data.length > 0 && isNaN(data[0][0])) { data.shift(); }
+                    if (!Array.isArray(data)) throw new Error('Format data server tidak sesuai');
+                    if (data.length > 0 && isNaN(data[0][0])) data.shift();
 
-                    dataTiket = data.map(row => ({ 
-                        id: row[0], 
-                        kategori: row[1], 
-                        detail: row[2], 
-                        status: row[3] || 'Pending', 
-                        aksiMIS: row[4] || 'Proses' 
+                    const dataBaru = data.map(row => ({
+                        id: row[0],
+                        kategori: row[1],
+                        detail: row[2],
+                        status: row[3] || 'Pending',
+                        aksiMIS: row[4] || 'Proses'
                     }));
+
+                    cekPerubahanTiket(dataBaru);
+                    dataTiket = dataBaru;
                     updateDashboard();
                     renderApproval();
                     renderMIS();
                 })
                 .catch(err => {
                     console.error("Gagal sinkronisasi:", err);
-                    resetDashboardToZero();
+                })
+                .finally(() => { pollingAktif = false; });
+        }
+
+        function cekPerubahanTiket(dataBaru) {
+            const sekarang = new Map(dataBaru.map(t => [String(t.id), t]));
+            // Sinkronisasi pertama hanya membuat patokan, tidak membunyikan notifikasi massal.
+            if (snapshotTiket === null) {
+                snapshotTiket = sekarang;
+                return;
+            }
+
+            sekarang.forEach((t, id) => {
+                const lama = snapshotTiket.get(id);
+                if (!lama) {
+                    beriNotifikasi('Tiket baru masuk', `${t.kategori} — menunggu persetujuan Manager`, 'pending');
+                    return;
+                }
+                if (lama.status !== t.status) {
+                    if (t.status === 'Disetujui') {
+                        beriNotifikasi('Tiket disetujui', `${t.kategori} — diteruskan ke MIS`, 'approved');
+                    } else if (t.status === 'Ditolak') {
+                        beriNotifikasi('Tiket ditolak', `${t.kategori} — status diperbarui oleh Manager`, 'rejected');
+                    } else if (t.status === 'Pending') {
+                        beriNotifikasi('Tiket kembali pending', `${t.kategori} — menunggu persetujuan`, 'pending');
+                    }
+                }
+                if (lama.aksiMIS !== t.aksiMIS && t.aksiMIS === 'Selesai') {
+                    beriNotifikasi('Pengerjaan MIS selesai', `${t.kategori} — data telah selesai diproses MIS`, 'done');
+                } else if (lama.aksiMIS !== t.aksiMIS && t.aksiMIS === 'Proses' && t.status === 'Disetujui') {
+                    beriNotifikasi('Tiket mulai diproses MIS', `${t.kategori} — sedang dikerjakan MIS`, 'process');
+                }
+            });
+            snapshotTiket = sekarang;
+        }
+
+        function aktifkanNotifikasi() {
+            if (!('Notification' in window)) {
+                tampilkanToast('Notifikasi browser tidak didukung perangkat ini.', 'warning');
+                return;
+            }
+            Notification.requestPermission().then(permission => {
+                const btn = document.getElementById('notification-toggle');
+                if (permission === 'granted') {
+                    btn.innerHTML = '<i class="bi bi-bell-fill me-1"></i> Notifikasi Aktif';
+                    tampilkanToast('Notifikasi browser berhasil diaktifkan.', 'success');
+                } else {
+                    tampilkanToast('Izin notifikasi belum diberikan. Aktifkan melalui pengaturan browser.', 'warning');
+                }
+            });
+        }
+
+        function toggleSuara() {
+            suaraAktif = !suaraAktif;
+            const btn = document.getElementById('sound-toggle');
+            btn.innerHTML = suaraAktif
+                ? '<i class="bi bi-volume-up-fill me-1"></i> Suara: Aktif'
+                : '<i class="bi bi-volume-mute me-1"></i> Suara: Mati';
+            if (suaraAktif) {
+                try {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) {
+                        audioContextNotifikasi = audioContextNotifikasi || new AudioCtx();
+                        if (audioContextNotifikasi.state === 'suspended') audioContextNotifikasi.resume();
+                        bunyikanNotifikasi();
+                    }
+                } catch (e) { console.warn('Audio tidak tersedia:', e); }
+            }
+        }
+
+        function bunyikanNotifikasi() {
+            if (!suaraAktif) return;
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                audioContextNotifikasi = audioContextNotifikasi || new AudioCtx();
+                if (audioContextNotifikasi.state === 'suspended') audioContextNotifikasi.resume();
+                const now = audioContextNotifikasi.currentTime;
+                [880, 1175].forEach((freq, i) => {
+                    const oscillator = audioContextNotifikasi.createOscillator();
+                    const gain = audioContextNotifikasi.createGain();
+                    oscillator.type = 'sine';
+                    oscillator.frequency.value = freq;
+                    gain.gain.setValueAtTime(0.0001, now + i * 0.13);
+                    gain.gain.exponentialRampToValueAtTime(0.16, now + i * 0.13 + 0.025);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.13 + 0.18);
+                    oscillator.connect(gain);
+                    gain.connect(audioContextNotifikasi.destination);
+                    oscillator.start(now + i * 0.13);
+                    oscillator.stop(now + i * 0.13 + 0.2);
                 });
+            } catch (e) { console.warn('Gagal memutar nada:', e); }
+        }
+
+        function tampilkanToast(pesan, jenis = 'info') {
+            let area = document.getElementById('notifikasi-toast-area');
+            if (!area) {
+                area = document.createElement('div');
+                area.id = 'notifikasi-toast-area';
+                area.style.cssText = 'position:fixed;top:18px;right:18px;z-index:3000;width:min(360px,calc(100vw - 36px));';
+                document.body.appendChild(area);
+            }
+            const item = document.createElement('div');
+            const warna = jenis === 'success' ? 'success' : jenis === 'warning' ? 'warning' : 'primary';
+            item.className = `alert alert-${warna} shadow mb-2`;
+            item.textContent = pesan;
+            area.appendChild(item);
+            setTimeout(() => item.remove(), 6000);
+        }
+
+        function beriNotifikasi(judul, pesan, jenis) {
+            bunyikanNotifikasi();
+            tampilkanToast(`${judul}: ${pesan}`, jenis === 'rejected' ? 'warning' : 'success');
+            if ('Notification' in window && Notification.permission === 'granted') {
+                try {
+                    new Notification(judul, { body: pesan, icon: 'https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/icons/bell-fill.svg' });
+                } catch (e) { console.warn('Notifikasi browser gagal:', e); }
+            }
         }
 
         function updateDashboard() {
