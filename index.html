@@ -218,6 +218,7 @@
                 for (let i = 1; i <= 650; i++) { let val = i.toString().padStart(3, '0'); let opt = document.createElement('option'); opt.value = val; opt.innerHTML = val; select.appendChild(opt); }
             });
 
+            perbaruiTombolNotifikasi();
             muatDataDariSheets();
             // Periksa perubahan data secara berkala selama aplikasi terbuka.
             setInterval(() => muatDataDariSheets(), 15000);
@@ -287,19 +288,60 @@
             snapshotTiket = sekarang;
         }
 
-        function aktifkanNotifikasi() {
+        function perbaruiTombolNotifikasi() {
+            const btn = document.getElementById('notification-toggle');
+            if (!btn) return;
             if (!('Notification' in window)) {
-                tampilkanToast('Notifikasi browser tidak didukung perangkat ini.', 'warning');
+                btn.innerHTML = '<i class="bi bi-bell-slash me-1"></i> Tidak Didukung';
+                btn.disabled = true;
                 return;
             }
+            if (Notification.permission === 'granted') {
+                btn.innerHTML = '<i class="bi bi-bell-fill me-1"></i> Notifikasi Aktif';
+                btn.classList.remove('btn-outline-primary');
+                btn.classList.add('btn-success');
+            } else if (Notification.permission === 'denied') {
+                btn.innerHTML = '<i class="bi bi-bell-slash me-1"></i> Izin Diblokir';
+            } else {
+                btn.innerHTML = '<i class="bi bi-bell me-1"></i> Aktifkan Notifikasi';
+            }
+        }
+
+        function aktifkanNotifikasi() {
+            if (!('Notification' in window)) {
+                tampilkanToast('Browser/perangkat ini tidak mendukung notifikasi.', 'warning');
+                return;
+            }
+
+            if (Notification.permission === 'granted') {
+                perbaruiTombolNotifikasi();
+                tampilkanToast('Notifikasi browser sudah aktif. Data baru akan diberitahukan saat halaman terbuka.', 'success');
+                return;
+            }
+
+            if (Notification.permission === 'denied') {
+                tampilkanToast('Izin notifikasi diblokir. Buka pengaturan situs di browser, izinkan Notifikasi, lalu muat ulang halaman.', 'warning');
+                return;
+            }
+
             Notification.requestPermission().then(permission => {
-                const btn = document.getElementById('notification-toggle');
+                perbaruiTombolNotifikasi();
                 if (permission === 'granted') {
-                    btn.innerHTML = '<i class="bi bi-bell-fill me-1"></i> Notifikasi Aktif';
                     tampilkanToast('Notifikasi browser berhasil diaktifkan.', 'success');
+                    try {
+                        new Notification('Notifikasi aktif', {
+                            body: 'Anda akan menerima pemberitahuan saat ada tiket/data baru masuk.',
+                            tag: 'et tiket-notifikasi-aktif'
+                        });
+                    } catch (e) {
+                        console.warn('Notifikasi percobaan gagal:', e);
+                    }
                 } else {
-                    tampilkanToast('Izin notifikasi belum diberikan. Aktifkan melalui pengaturan browser.', 'warning');
+                    tampilkanToast('Izin notifikasi belum diberikan. Izinkan melalui pengaturan browser.', 'warning');
                 }
+            }).catch(err => {
+                console.error('Permintaan izin notifikasi gagal:', err);
+                tampilkanToast('Tidak dapat meminta izin notifikasi dari browser ini.', 'warning');
             });
         }
 
@@ -364,10 +406,23 @@
         function beriNotifikasi(judul, pesan, jenis) {
             bunyikanNotifikasi();
             tampilkanToast(`${judul}: ${pesan}`, jenis === 'rejected' ? 'warning' : 'success');
+
+            // Notifikasi sistem/browser hanya muncul setelah pengguna memberi izin.
             if ('Notification' in window && Notification.permission === 'granted') {
                 try {
-                    new Notification(judul, { body: pesan, icon: 'https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/icons/bell-fill.svg' });
-                } catch (e) { console.warn('Notifikasi browser gagal:', e); }
+                    const notifikasi = new Notification(judul, {
+                        body: pesan,
+                        icon: 'https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/icons/bell-fill.png',
+                        tag: 'et-tiket-' + jenis + '-' + Date.now(),
+                        renotify: true
+                    });
+                    notifikasi.onclick = () => {
+                        window.focus();
+                        notifikasi.close();
+                    };
+                } catch (e) {
+                    console.warn('Notifikasi browser gagal:', e);
+                }
             }
         }
 
