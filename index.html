@@ -74,7 +74,7 @@
         <div class="login-card">
             <div class="mb-4"><i class="bi bi-ticket-perforated-fill text-primary" style="font-size: 5rem;"></i></div>
             <h2 class="fw-bold mb-2">E-Tiket Portal</h2>
-            <p class="text-muted mb-4">Pengajuan Perpindahan Data Base Cabang v1.4.0 | Last Update : 16 November 2026 </p>
+            <p class="text-muted mb-4">Pengajuan Perpindahan Data Base Cabang v1.5.0 | Last Update : 12 Desember 2026 </p>
             <button onclick="login()" class="btn btn-primary btn-lg w-100 shadow">Masuk ke Dashboard <i class="bi bi-arrow-right ms-2"></i></button>
         </div>
     </div>
@@ -256,9 +256,14 @@
                 .finally(() => { pollingAktif = false; });
         }
 
+        function normalisasiStatus(nilai) {
+            return String(nilai || '').trim().toLowerCase();
+        }
+
         function cekPerubahanTiket(dataBaru) {
             const sekarang = new Map(dataBaru.map(t => [String(t.id), t]));
-            // Sinkronisasi pertama hanya membuat patokan, tidak membunyikan notifikasi massal.
+
+            // Sinkronisasi pertama hanya membuat patokan agar tiket lama tidak memicu notifikasi massal.
             if (snapshotTiket === null) {
                 snapshotTiket = sekarang;
                 return;
@@ -266,25 +271,47 @@
 
             sekarang.forEach((t, id) => {
                 const lama = snapshotTiket.get(id);
+                const statusBaru = normalisasiStatus(t.status);
+                const aksiBaru = normalisasiStatus(t.aksiMIS);
+                const kategori = t.kategori || 'Tiket';
+
+                // Tiket yang baru muncul di server.
                 if (!lama) {
-                    beriNotifikasi('Tiket baru masuk', `${t.kategori} — menunggu persetujuan Manager`, 'pending');
+                    beriNotifikasi(
+                        'Tiket baru masuk — Pending',
+                        `${kategori} — tiket menunggu persetujuan Manager.`,
+                        'pending'
+                    );
                     return;
                 }
-                if (lama.status !== t.status) {
-                    if (t.status === 'Disetujui') {
-                        beriNotifikasi('Tiket disetujui', `${t.kategori} — diteruskan ke MIS`, 'approved');
-                    } else if (t.status === 'Ditolak') {
-                        beriNotifikasi('Tiket ditolak', `${t.kategori} — status diperbarui oleh Manager`, 'rejected');
-                    } else if (t.status === 'Pending') {
-                        beriNotifikasi('Tiket kembali pending', `${t.kategori} — menunggu persetujuan`, 'pending');
+
+                const statusLama = normalisasiStatus(lama.status);
+                const aksiLama = normalisasiStatus(lama.aksiMIS);
+
+                // Perubahan keputusan Manager.
+                if (statusLama !== statusBaru) {
+                    if (['disetujui', 'approve', 'approved'].includes(statusBaru)) {
+                        beriNotifikasi('Tiket di-APPROVE', `${kategori} — tiket disetujui Manager dan diteruskan ke MIS.`, 'approved');
+                    } else if (['ditolak', 'reject', 'rejected'].includes(statusBaru)) {
+                        beriNotifikasi('Tiket di-REJECT', `${kategori} — tiket ditolak Manager.`, 'rejected');
+                    } else if (['pending', 'menunggu'].includes(statusBaru)) {
+                        beriNotifikasi('Status tiket: PENDING', `${kategori} — tiket menunggu persetujuan.`, 'pending');
                     }
                 }
-                if (lama.aksiMIS !== t.aksiMIS && t.aksiMIS === 'Selesai') {
-                    beriNotifikasi('Pengerjaan MIS selesai', `${t.kategori} — data telah selesai diproses MIS`, 'done');
-                } else if (lama.aksiMIS !== t.aksiMIS && t.aksiMIS === 'Proses' && t.status === 'Disetujui') {
-                    beriNotifikasi('Tiket mulai diproses MIS', `${t.kategori} — sedang dikerjakan MIS`, 'process');
+
+                // Perubahan tahapan pengerjaan MIS.
+                if (aksiLama !== aksiBaru) {
+                    if (['selesai', 'sudah diproses', 'completed', 'done'].includes(aksiBaru)) {
+                        beriNotifikasi('Tiket SUDAH DIPROSES', `${kategori} — pengerjaan MIS telah selesai.`, 'done');
+                    } else if (
+                        ['proses', 'sedang diproses', 'sedang di proses', 'processing', 'in progress'].includes(aksiBaru) &&
+                        ['disetujui', 'approve', 'approved'].includes(statusBaru)
+                    ) {
+                        beriNotifikasi('Tiket SEDANG DIPROSES', `${kategori} — tiket sedang dikerjakan MIS.`, 'process');
+                    }
                 }
             });
+
             snapshotTiket = sekarang;
         }
 
@@ -327,11 +354,11 @@
             Notification.requestPermission().then(permission => {
                 perbaruiTombolNotifikasi();
                 if (permission === 'granted') {
-                    tampilkanToast('Notifikasi browser berhasil diaktifkan.', 'success');
+                    tampilkanToast('Notifikasi browser berhasil diaktifkan. Perubahan tiket akan dipantau selama portal terbuka.', 'success');
                     try {
                         new Notification('Notifikasi aktif', {
                             body: 'Anda akan menerima pemberitahuan saat ada tiket/data baru masuk.',
-                            tag: 'et tiket-notifikasi-aktif'
+                            tag: 'et-tiket-notifikasi-aktif'
                         });
                     } catch (e) {
                         console.warn('Notifikasi percobaan gagal:', e);
