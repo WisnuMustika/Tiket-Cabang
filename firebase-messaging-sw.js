@@ -3,7 +3,7 @@ importScripts("https://www.gstatic.com/firebasejs/13.5.0/firebase-app-compat.js"
 importScripts("https://www.gstatic.com/firebasejs/13.5.0/firebase-messaging-compat.js");
 
 firebase.initializeApp({
-  apiKey: "AIzaSyDR7TDzfzwz86p8LvsSgcQ8H8Stn3MstidY",
+  apiKey: "AIzaSyDR7TDzfzwz86p8LvsSgcQ8HStn3MstidY",
   authDomain: "e-tiket-portal-ciledug.firebaseapp.com",
   projectId: "e-tiket-portal-ciledug",
   storageBucket: "e-tiket-portal-ciledug.firebasestorage.app",
