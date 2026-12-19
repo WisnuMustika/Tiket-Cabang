@@ -198,6 +198,83 @@
         </main>
     </div>
 
+
+    <!-- Firebase Cloud Messaging: notifikasi tetap dapat diterima saat halaman ditutup -->
+    <script type="module">
+      import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+      import { getMessaging, getToken, onMessage } from "https://www.gstatic.com/firebasejs/13.5.0/firebase-messaging.js";
+
+      const firebaseConfig = {
+        apiKey: "AIzaSyDR7TDzfzwz86p8LvsSgcQ8H8Stn3MstidY",
+        authDomain: "e-tiket-portal-ciledug.firebaseapp.com",
+        projectId: "e-tiket-portal-ciledug",
+        storageBucket: "e-tiket-portal-ciledug.firebasestorage.app",
+        messagingSenderId: "977911938379",
+        appId: "1:977911938379:web:0a116e4ed5ff60c65afcce"
+      };
+      const VAPID_PUBLIC_KEY = "BK0wNQGt3Y4cDPM1tyxNRK2koc_lPvdmYG9Yclqk37OWstLMwCRkHymsw5s1TsHeaOH9nqONsT-Z-TRpX_Lw7mg";
+      const firebaseApp = initializeApp(firebaseConfig);
+      const messaging = getMessaging(firebaseApp);
+
+      window.aktifkanPushFirebase = async function () {
+        if (!("Notification" in window) || !("serviceWorker" in navigator)) {
+          tampilkanToast("Perangkat/browser belum mendukung notifikasi push.", "warning");
+          return;
+        }
+        try {
+          const permission = await Notification.requestPermission();
+          perbaruiTombolNotifikasi();
+          if (permission !== "granted") {
+            tampilkanToast("Izin notifikasi belum diberikan. Izinkan notifikasi untuk situs ini.", "warning");
+            return;
+          }
+
+          // Jalur relatif penting karena situs berada di GitHub Pages /Tiket-Cabang/.
+          const swRegistration = await navigator.serviceWorker.register("./firebase-messaging-sw.js");
+          const token = await getToken(messaging, {
+            vapidKey: VAPID_PUBLIC_KEY,
+            serviceWorkerRegistration: swRegistration
+          });
+          if (!token) throw new Error("Token FCM tidak berhasil dibuat.");
+
+          const response = await fetch(SCRIPT_URL, {
+            method: "POST",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify({
+              action: "registerFcmToken",
+              token: token,
+              device: navigator.userAgent
+            })
+          });
+          if (!response.ok) throw new Error("Gagal mendaftarkan perangkat ke server.");
+
+          perbaruiTombolNotifikasi();
+          tampilkanToast("Notifikasi push berhasil diaktifkan pada perangkat ini.", "success");
+          swRegistration.showNotification("E-Tiket Portal aktif", {
+            body: "Perangkat ini siap menerima pemberitahuan tiket.",
+            icon: "./favicon.ico",
+            tag: "et-tiket-setup"
+          });
+        } catch (error) {
+          console.error("Aktivasi FCM gagal:", error);
+          tampilkanToast("Aktivasi push gagal: " + (error.message || error), "warning");
+        }
+      };
+
+      onMessage(messaging, (payload) => {
+        const title = payload.notification?.title || "E-Tiket Portal";
+        const body = payload.notification?.body || "Ada pembaruan tiket.";
+        navigator.serviceWorker.ready.then(registration =>
+          registration.showNotification(title, {
+            body,
+            icon: "./favicon.ico",
+            data: { url: "./" },
+            tag: payload.data?.tag || ("et-tiket-" + Date.now())
+          })
+        );
+      });
+    </script>
+
     <script>
         const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyPOxJFrtQbgl8VuiJeLEImQpm_T_3iC51ClzefRM3QADZXgBYOZErIzK_zKa1blQVV/exec";
         let dataTiket = [];
@@ -244,7 +321,7 @@
                         aksiMIS: row[4] || 'Proses'
                     }));
 
-                    cekPerubahanTiket(dataBaru);
+                    snapshotTiket = new Map(dataBaru.map(t => [String(t.id), t]));
                     dataTiket = dataBaru;
                     updateDashboard();
                     renderApproval();
@@ -335,41 +412,11 @@
         }
 
         function aktifkanNotifikasi() {
-            if (!('Notification' in window)) {
-                tampilkanToast('Browser/perangkat ini tidak mendukung notifikasi.', 'warning');
-                return;
+            if (window.aktifkanPushFirebase) {
+                window.aktifkanPushFirebase();
+            } else {
+                tampilkanToast('Modul notifikasi belum siap. Muat ulang halaman.', 'warning');
             }
-
-            if (Notification.permission === 'granted') {
-                perbaruiTombolNotifikasi();
-                tampilkanToast('Notifikasi browser sudah aktif. Data baru akan diberitahukan saat halaman terbuka.', 'success');
-                return;
-            }
-
-            if (Notification.permission === 'denied') {
-                tampilkanToast('Izin notifikasi diblokir. Buka pengaturan situs di browser, izinkan Notifikasi, lalu muat ulang halaman.', 'warning');
-                return;
-            }
-
-            Notification.requestPermission().then(permission => {
-                perbaruiTombolNotifikasi();
-                if (permission === 'granted') {
-                    tampilkanToast('Notifikasi browser berhasil diaktifkan. Perubahan tiket akan dipantau selama portal terbuka.', 'success');
-                    try {
-                        new Notification('Notifikasi aktif', {
-                            body: 'Anda akan menerima pemberitahuan saat ada tiket/data baru masuk.',
-                            tag: 'et-tiket-notifikasi-aktif'
-                        });
-                    } catch (e) {
-                        console.warn('Notifikasi percobaan gagal:', e);
-                    }
-                } else {
-                    tampilkanToast('Izin notifikasi belum diberikan. Izinkan melalui pengaturan browser.', 'warning');
-                }
-            }).catch(err => {
-                console.error('Permintaan izin notifikasi gagal:', err);
-                tampilkanToast('Tidak dapat meminta izin notifikasi dari browser ini.', 'warning');
-            });
         }
 
         function toggleSuara() {
