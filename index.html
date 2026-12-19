@@ -74,7 +74,7 @@
         <div class="login-card">
             <div class="mb-4"><i class="bi bi-ticket-perforated-fill text-primary" style="font-size: 5rem;"></i></div>
             <h2 class="fw-bold mb-2">E-Tiket Portal</h2>
-            <p class="text-muted mb-4">Pengajuan Perpindahan Data Base Cabang v1.5.1 | Last Update : 19 Desember 2026 </p>
+            <p class="text-muted mb-4">Pengajuan Perpindahan Data Base Cabang versi 1.5.2 | Last Update : 19 Desember 2026 </p>
             <button onclick="login()" class="btn btn-primary btn-lg w-100 shadow">Masuk ke Dashboard <i class="bi bi-arrow-right ms-2"></i></button>
         </div>
     </div>
@@ -564,13 +564,16 @@
             });
         }
 
-        function prosesMIS(id, btnElement) {
-            // Efek Loading pada tombol yang diklik
+        function prosesMIS(id, aksiMIS, btnElement) {
             const originalText = btnElement.innerHTML;
             btnElement.disabled = true;
             btnElement.innerHTML = `<span class="spinner-border spinner-border-sm"></span>`;
 
-            fetch(SCRIPT_URL, { method: "POST", body: JSON.stringify({ action: "updateMIS", id: id, aksiMIS: 'Selesai' }) })
+            fetch(SCRIPT_URL, {
+                method: "POST",
+                headers: { "Content-Type": "text/plain;charset=utf-8" },
+                body: JSON.stringify({ action: "updateMIS", id: id, aksiMIS: aksiMIS })
+            })
             .then(() => muatDataDariSheets())
             .catch(err => {
                 console.error(err);
@@ -608,7 +611,15 @@
         function renderMIS() {
             const list = document.getElementById('mis-list'); list.innerHTML = "";
             dataTiket.filter(t => t.status === 'Disetujui').forEach(t => {
-                const action = t.aksiMIS === 'Selesai' ? '<i class="bi bi-patch-check-fill text-success fs-4"></i>' : `<button class="btn btn-primary btn-sm" onclick="prosesMIS(${t.id}, this)">Selesai</button>`;
+                const tahap = normalisasiStatus(t.aksiMIS);
+                let action = "";
+                if (['selesai', 'sudah diproses', 'completed', 'done'].includes(tahap)) {
+                    action = '<span class="badge bg-success"><i class="bi bi-check-circle-fill me-1"></i>Selesai</span>';
+                } else if (['sedang diproses', 'sedang di proses', 'processing', 'in progress'].includes(tahap)) {
+                    action = `<button class="btn btn-success btn-sm" onclick="prosesMIS(${t.id}, 'Selesai', this)">Selesaikan</button>`;
+                } else {
+                    action = `<button class="btn btn-primary btn-sm" onclick="prosesMIS(${t.id}, 'Sedang Diproses', this)">Mulai Proses</button>`;
+                }
                 list.innerHTML += `<tr><td>${t.kategori}</td><td><small>${t.detail}</small></td><td class="text-center"><span class="badge bg-success">Disetujui</span></td><td class="text-center">${action}</td></tr>`;
             });
         }
