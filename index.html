@@ -74,8 +74,17 @@
         <div class="login-card">
             <div class="mb-4"><i class="bi bi-ticket-perforated-fill text-primary" style="font-size: 5rem;"></i></div>
             <h2 class="fw-bold mb-2">E-Tiket Portal</h2>
-            <p class="text-muted mb-4">Pengajuan Perpindahan Data Base Cabang versi 1.5.2 | Last Update : 19 Desember 2026 </p>
+            <p class="text-muted mb-4">Pengajuan Perpindahan Data Base Cabang versi 1.5.3 | Last Update : 22 Desember 2026 </p>
             <button onclick="login()" class="btn btn-primary btn-lg w-100 shadow">Masuk ke Dashboard <i class="bi bi-arrow-right ms-2"></i></button>
+        </div>
+    </div>
+
+    <div id="popup-notif" role="dialog" aria-modal="true" aria-labelledby="popup-notif-judul" style="display:none; position:fixed; inset:0; z-index:2000; background:rgba(15,23,42,0.75); align-items:center; justify-content:center; padding:1.25rem;">
+        <div class="login-card">
+            <i class="bi bi-bell-fill text-primary" style="font-size:3.5rem;"></i>
+            <h5 class="fw-bold mt-3 mb-2" id="popup-notif-judul">Aktifkan Notifikasi</h5>
+            <p class="text-muted mb-4">Untuk mendapatkan status tiket terbaru, Anda harap aktifkan notifikasi.</p>
+            <button type="button" id="popup-notif-btn" onclick="aktifkanDanMasuk()" class="btn btn-primary btn-lg w-100"><i class="bi bi-bell me-2"></i>Aktifkan</button>
         </div>
     </div>
 
@@ -282,7 +291,7 @@
         let suaraAktif = false;
         let audioContextNotifikasi = null;
         let pollingAktif = false;
-        const daftarStaf = ["Nono Sutrisno", "Eka Ramadhan", "Perdi Irawan Saputra", " Indah Rahmayani", " Dikky Hermawan", "Muhamad Sandi", "Ikeu Ekayanti", "Rangga Erlando"," Ari Sundapa"," Desta Adi Triana","Muhamad Rizki Nugraha"," Deny Pirmansah"];
+        const daftarStaf = ["Nono Sutrisno", "Eka Ramadhan", "Perdi Irawan Saputra", " Indah Rahmayani", " Dikky Hermawan", "Muhamad Sandi", "Ikeu Ekayanti", "Rangga Erlando", " Ajat Sudrajat", " Ari Sundapa"," Desta Adi Triana", "Deny Pirmansah"," Ridwan Herdiana"];
 
         document.addEventListener('DOMContentLoaded', () => {
             const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
@@ -651,7 +660,21 @@
             document.querySelector('.sidebar').classList.remove('show');
             document.getElementById('sidebar-overlay').classList.remove('show');
         }
-        function login() { document.getElementById('login-page').style.display = 'none'; document.getElementById('dashboard-page').style.display = 'block'; }
+        function bukaDashboard() {
+            document.getElementById('popup-notif').style.display = 'none';
+            document.getElementById('login-page').style.display = 'none';
+            document.getElementById('dashboard-page').style.display = 'block';
+        }
+        function login() {
+            // Jika sudah aktif atau browser tidak mendukung, langsung masuk.
+            if (!('Notification' in window) || Notification.permission === 'granted') { bukaDashboard(); return; }
+            document.getElementById('popup-notif').style.display = 'flex';
+            document.getElementById('popup-notif-btn').focus();
+        }
+        function aktifkanDanMasuk() {
+            bukaDashboard();
+            aktifkanNotifikasi(); // dipanggil langsung dari klik agar dialog izin browser muncul
+        }
         function logout() { location.reload(); }
         function aksesMenuProteksi(id, pass) { if (prompt("Masukkan Password Admin:") === pass) showSection(id); else alert("Salah!"); }
     </script>
